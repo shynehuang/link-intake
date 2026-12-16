@@ -1,0 +1,60 @@
+--- a/app/core.py
++++ b/app/core.py
+@@ -87,42 +87,22 @@
+ 
+ 
+ class Parser:
+-    """在线程池里解析链接；播放列表会展开成多个视频。"""
+-
+-    def __init__(self, get_settings, log, workers=4):
+-        self.get_settings = get_settings
+-        self.log = log
+-        self.pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix='parse')
+-        self.slow = ThreadPoolExecutor(max_workers=2, thread_name_prefix='parse-slow')
+-
+-    def submit(self, url, on_result, on_error, on_expand=None, probe=True, on_status=None, extra=None, wanted=None):
+-        """on_status(url, 文字)：解析前要等一会儿的准备工作（如第一次解析 YouTube 时下载组件）显示在卡片上。
+-        wanted()：轮到它时还要不要（卡片可能已经被移除了）。on_error(链接, explain.Why, 原始报错)。
+-        extra：网页嗅探到的资源地址，解析 / 下载时要带上浏览器里那个页面的东西：
+-               {'headers': 请求头, 'cookies': [Cookie], 'title': 页面标题, 'page': 页面地址, 'id': 稳定的 ID}"""
+-        slow = needs_queue(url)
+-        if slow and on_status:
+-            on_status(url, '排队中（抖音不能解析得太快）')
+-
+-        def fail(url, msg, raw):
+-            msg = parse_message(msg, raw)
+-            try:
+-                why = explain.explain(url, msg, raw, self.get_settings(), login_saved, self.log)
+-            except Exception as e:  # noqa: BLE001 - 说明没拼出来：至少把报错告诉用户，不能让卡片一直停在「正在解析」
+-                self.log('warning', f'整理失败原因时出错：{e!r}')
+-                why = explain.Why(msg)
+-            on_error(url, why, raw)
+-
++    """按提交顺序返回所有完整结果及待选条目，最后发出完成信号。"""
++
++    def __init__(self, ydl):
++        self.ydl = ydl
++
++    def submit(self, url, on_result, on_error, on_expand=None, *, on_done):
+         def run():
+-            if wanted and not wanted():
+-                return
+-            if slow and on_status:
+-                on_status(url, '')
+-            try:
+-                self._run(url, on_result, fail, on_expand, probe, on_status, extra, wanted)
+-            except Exception as e:  # noqa: BLE001 - 没料到的错误也要告诉用户，不能让卡片一直停在「正在解析」
+-                fail(url, *friendly_error(e, url))
+-        (self.slow if slow else self.pool).submit(run)
++            try:
++                self._run(url, on_result, on_expand)
++            except Exception as exc:
++                on_error(url, exc)
++            finally:
++                on_done()
++
++        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="parse") as pool:
++            return pool.submit(run)
+ 
+     def _run(self, url, on_result, on_error, on_expand, probe=True, on_status=None, extra=None, wanted=None):
+         settings = self.get_settings()

@@ -1,0 +1,38 @@
+--- a/app/core.py
++++ b/app/core.py
+@@ -1,22 +1,18 @@
+ """解析与下载核心（与界面无关，通过回调汇报状态）。"""
+ from concurrent.futures import ThreadPoolExecutor
+-def new_ydl(opts, cookies=()):
+-    """cookies：只给这一次用的额外 Cookie（网页嗅探到的资源，带着浏览器里那个页面的 Cookie）。"""
+-    y = yt()
+-    y.extractors.page_fetch = page_fetch
+-    from_browser = opts.pop(_BROWSER_KEY, None)
+-    no_login = opts.pop(_NO_LOGIN_KEY, ())
+-    ydl = y.YoutubeDL(opts, auto_init=False)
+-    _patch_urlopen(ydl)
+-    y.extractors.register(ydl)
+-    extra = (browser_mode_cookies(*from_browser) if from_browser else []) + folder_cookies() + list(cookies)
+-    if extra:
+-        jar = ydl.cookiejar
+-        for c in extra:
+-            jar.set_cookie(c)
+-    if no_login:
+-        for c in _site_cookies(ydl, no_login):
+-            ydl.cookiejar.clear(c.domain, c.path, c.name)
++
++from . import extractors
++from link_intake.auth import credentials
++from link_intake.transport import IntakeDL
++
++
++def new_ydl(opts, url, mode="auto"):
++    cookies, source = credentials(url, mode)
++    ydl = IntakeDL(opts, auto_init=False)
++    extractors.register(ydl)
++    for cookie in cookies:
++        ydl.cookiejar.set_cookie(cookie)
++    ydl.auth_source = source
+     return ydl
+ 
+ 

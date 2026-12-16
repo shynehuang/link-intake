@@ -1,0 +1,40 @@
+--- a/app/config.py
++++ b/app/config.py
+@@ -1,5 +1,9 @@
+ import os
+ import sys
++
++from link_intake.paths import data_root
++
++
+ def app_root():
+     """程序所在目录：源码运行时为项目根目录，打包后为 exe 所在目录。只放程序文件（ffmpeg、网盘引擎等），不写数据。"""
+     if getattr(sys, 'frozen', False):
+@@ -7,17 +11,5 @@
+     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ 
+ 
+-def data_root():
+-    """用户数据目录 %APPDATA%\\VideoDownloader：设置、下载历史、未完成的任务、网站登录信息、头像、日志、内核更新。
+-    装在 Program Files 里也能写；卸载 / 升级软件不会丢。B站登录和网盘账号本来就在这里。"""
+-    return os.path.join(os.environ.get('APPDATA') or os.path.expanduser('~'), 'VideoDownloader')
+-
+-
+ ROOT = app_root()
+-DATA = data_root()
+-try:
+-    os.makedirs(DATA, exist_ok=True)
+-    _apply_pending()
+-    _auto_migrate()
+-except OSError:
+-    pass
++DATA = str(data_root())
+--- a/app/bilibili.py
++++ b/app/bilibili.py
+@@ -1,3 +1,5 @@
+ import os
+-DATA_DIR = os.path.join(os.environ.get('APPDATA') or os.path.expanduser('~'), 'VideoDownloader')
++
++from .config import DATA as DATA_DIR
++
+ COOKIE_PATH = os.path.join(DATA_DIR, 'bilibili.bin')

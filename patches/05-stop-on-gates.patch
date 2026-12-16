@@ -1,0 +1,263 @@
+--- a/app/core.py
++++ b/app/core.py
+@@ -16,74 +16,8 @@
+     return ydl
+ 
+ 
+-def past_bot_check(run, again=None, log=None):
+-    """run() 被 YouTube 当成机器人拦下时自动再试（见上面）。
+-    again(给用户看的话)：等着再试的时候每半秒叫一次，返回 False 就不试了（卡片移除了、点了暂停）"""
+-    total = len(_BOT_WAIT) + 1
+-    for n, wait in enumerate((*_BOT_WAIT, None), 2):
+-        try:
+-            result = run()
+-            _bot_blocks[0] = 0
+-            return result
+-        except Exception as e:
+-            if not _BOT_RE.search(str(e)):
+-                raise
+-            now = time.monotonic()
+-            _bot_blocks[0] = _bot_blocks[0] + 1 if now - _bot_blocks[1] < _BOT_FORGET else 1
+-            _bot_blocks[1] = now
+-            if wait is None or _bot_blocks[0] >= _BOT_HOPELESS:
+-                raise
+-            if log:
+-                log('info', f'YouTube 把这次请求当成了机器人，{wait} 秒后自动再试（第 {n} 次，共 {total} 次）')
+-            while time.monotonic() < now + wait:
+-                if again and again(f'YouTube 拦了一下，自动再试（{n}/{total}）…') is False:
+-                    raise
+-                time.sleep(0.5)
+-
+-
+-def extract(opts, url, cookies=(), log=None, again=None):
+-    """解析一个链接，返回 sanitize_info 过的结果。again 见 past_bot_check"""
+-    return past_bot_check(lambda: _extract(opts, url, cookies, log), again, log)
+-
+-
+-def _extract(opts, url, cookies, log):
+-    """YouTube 登录以后只给网页那条路，要先算一道 JS 验证才有视频地址。验证算不出来时（YouTube 改版了、手机系统的 JS 引擎缺函数、
+-    电脑上的 Deno 没下载好）只剩封面图，报「Requested format is not available」。公开视频不登录也能看，
+-    走的是不用算验证的另一条路：所以这时不带登录信息再试一次。还不行（会员视频、年龄限制）就报原来的错。
+-
+-    别的网站：保存的登录早就失效了，网站连公开的内容也不给看（X 说「Could not authenticate you」）。失败时问一下登录还认不认，
+-    不认就不带登录再试一次；还不行就报这一次的错：说的才是这个链接本身的问题。"""
+-    def run(o):
+-        with new_ydl(dict(o), cookies) as ydl:
+-            state['login'] = bool(_site_cookies(ydl, _YT_LOGIN))
+-            had = bool(login_check.login_cookies(login_check.key_of(url), ydl.cookiejar))
+-            # X 的个人主页、抖音首页……没有专门的解析器，通用的那个有时会在网页里随便抓到一个视频，看着像解析成功了。
+-            # 不去解析，直接说复制错了（explain.wrong_page）
+-            if explain.page_kind(url) and not any(ie.suitable(url) for key, ie in ydl._ies.items() if key != 'Generic'):
+-                raise yt().DownloadError(f'Unsupported URL: {url}')
+-            try:
+-                return one_list(tidy_live(name_hls_audio(ydl, ydl.sanitize_info(ydl.extract_info(url, download=False))), ydl))
+-            except Exception as e:
+-                if had and not friendly_error(e, url)[0].startswith('网络连接失败'):
+-                    state['dead'] = login_check.dead_login(url, ydl, had, str(e), log)
+-                raise
+-
+-    state = {}
+-    try:
+-        return run(opts)
+-    except Exception as e:
+-        if state.get('login') and _NEEDS_JS_RE.match(url) and _NO_PICTURE_RE.search(str(e)):
+-            if log:
+-                log('warning', f'YouTube 带着登录信息解析不出视频（{str(e)[:160]}），不带登录再试一次')
+-            try:
+-                return run({**opts, _NO_LOGIN_KEY: _YT_LOGIN})
+-            except Exception:  # noqa: BLE001
+-                raise e from None
+-        if not state.get('dead'):
+-            raise
+-        if log:
+-            log('warning', f'保存的登录信息已经失效（{str(e)[:160]}），不带登录再试一次')
+-    return run({**opts, _NO_LOGIN_KEY: state['dead']})
++def extract(ydl, url):
++    return ydl.extract_info(url, download=False)
+ 
+ 
+ class Parser:
+@@ -104,88 +38,22 @@
+         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="parse") as pool:
+             return pool.submit(run)
+ 
+-    def _run(self, url, on_result, on_error, on_expand, probe=True, on_status=None, extra=None, wanted=None):
+-        settings = self.get_settings()
+-        logger = _Logger(self.log)
+-        extra = extra or {}
+-        if not extra and self._bili_list(url, settings, on_expand, on_error, on_status):
++    def _run(self, url, on_result, on_expand):
++        info = extract(self.ydl, url)
++        if info.get('_type') in ('playlist', 'multi_video'):
++            entries = [entry for entry in (info.get('entries') or []) if entry]
++            refs = []
++            for entry in entries:
++                if entry.get('formats') or (entry.get('url') and entry.get('_type', 'video') == 'video'):
++                    on_result(url, entry)
++                elif entry.get('url'):
++                    refs.append(entry)
++            if on_expand:
++                on_expand(url, refs)
+             return
+-        ensure_js_runtime(url, settings, (lambda text: on_status(url, text)) if on_status else None, self.log)
+-        site_cookies_fresh(url, self.log)       # 用内置浏览器登录过这个网站：Cookie 有一阵没读了就先刷新
+-        opts = base_options(settings, logger)
+-        opts['extract_flat'] = 'in_playlist'
+-        opts['writesubtitles'] = True      # 只取字幕/弹幕列表，不会下载
+-        if extra.get('headers'):
+-            # 防盗链的网站要看 Referer / Origin：这些请求头会被 yt-dlp 记进每个格式里，下载时也带着
+-            opts['http_headers'] = dict(extra['headers'])
+-        refreshed = False
++        on_result(url, info)
+ 
+-        def again(text):
+-            """YouTube 拦了一下，要再试了：卡片上说一声。在内置浏览器里登录过的，先重新读一次 Cookie（旧的可能已经被换掉了）"""
+-            nonlocal refreshed
+-            if wanted and not wanted():
+-                return False
+-            if on_status:
+-                on_status(url, text)
+-            if not refreshed and site_logged_in(url):
+-                refreshed = True
+-                site_cookies_fresh(url, self.log, force=True)
+-            return True
+-        for attempt in (1, 2, 3):
+-            try:
+-                info = extract(opts, url, extra.get('cookies') or (), self.log, again)
+-                break
+-            except Exception as e:  # noqa: BLE001 - 任何异常都要回到界面
+-                if wanted and not wanted():
+-                    return
+-                msg, raw = friendly_error(e, url)
+-                # 网络偶发超时 / 断连、服务器一时出错：自动再试一次
+-                if attempt == 1 and worth_retry(msg, raw):
+-                    self.log('warning', f'解析 {url} 网络错误，重试中：{raw[:120]}')
+-                    time.sleep(1.5)
+-                    continue
+-                # 报「需要登录」而这个网站登录过：从内置浏览器重新读一次 Cookie 再试；还不行就去问网站登录还有没有效（explain.py）
+-                if (needs_login(raw) or msg == X_SENSITIVE) and not refreshed and site_logged_in(url):
+-                    refreshed = True
+-                    self.log('info', f'解析 {url} 提示需要登录，从内置浏览器刷新登录信息后重试')
+-                    if site_cookies_fresh(url, self.log, force=True):
+-                        continue
+-                on_error(url, msg, raw)
+-                return
+-        if info.get('_type') == 'playlist':
+-            entries = [e for e in (info.get('entries') or []) if e]
+-            if not entries:
+-                on_error(url, '播放列表为空', '')
+-                return
+-            refs = []
+-            for e in entries:
+-                if e.get('formats') or (e.get('url') and e.get('_type', 'video') == 'video'):
+-                    # 已经是完整视频（如一条推文里的多个视频、抖音图集）：直接作为结果
+-                    on_result(url, self._make(url, yt().YoutubeDL.sanitize_info(e, True), settings))
+-                elif e.get('url'):
+-                    refs.append(e)
+-            col = collection.from_playlist(dict(info, entries=refs)) if refs else None
+-            if col:
+-                col['platform'] = platform_name(info)
+-            if col and on_expand:
+-                on_expand(url, col)         # 交给界面弹出选集窗口，用户勾选后再逐个解析
+-            elif not refs and not any(e.get('formats') for e in entries):
+-                on_error(url, '无法展开播放列表', '')
+-            return
+-        if extra:
+-            # 直接给地址解析出来的标题是文件名（index、master…），ID 也容易撞：换成页面标题和按地址算的稳定 ID
+-            info = dict(info, **{k: v for k, v in (('title', extra.get('title')), ('id', extra.get('id')),
+-                                                 ('webpage_url', extra.get('page'))) if v})
+-            if info.get('is_live'):
+-                info['vd_title'] = info['title']
+-            _apply_sniff_hint(info, extra)
+-        video = self._make(url, yt().YoutubeDL.sanitize_info(info, True), settings, logger.locked_formats)
+-        if not settings.show_hdr and not any(o.kind == 'video' for o in video.options) and hdr_only(video.info):
+-            on_error(url, HDR_ONLY_MSG, '')
+-            return
+-        if probe:      # 从选集里加入的视频不用再查一遍所属合集
+-            video.collection = collection.probe(info, url, lambda u: self._flat(u, settings))
+-        on_result(url, video)
++
+ def gallery_items(info):
+     """图文的每张图（选图片的网格用）：[{'i': 第几张（从 1 起）, 'thumb': 小图地址, 'url': 原图, 'headers': 请求头,
+     'live': 有没有实况视频, 'width', 'height'}]"""
+--- a/app/extractors.py
++++ b/app/extractors.py
+@@ -373,12 +373,12 @@
+ 
+     def _lives(self, aweme_id):
+         global _page_fails, _page_again
+-        if not page_fetch or time.monotonic() < _page_again:
++        if time.monotonic() < _page_again:
+             return {}
+         self.to_screen(f'{aweme_id}: 看看有没有实况图')
+         try:
+             # 网页里的数据是 JS 字符串，引号前面都有反斜杠
+-            html = page_fetch(f'https://www.douyin.com/note/{aweme_id}', (f'awemeId\\":\\"{aweme_id}', 'images\\":['))
++            html = self._downloader.text(f'https://www.douyin.com/note/{aweme_id}')
+         except Exception as e:  # noqa: BLE001 - 找不到实况不影响下图片
+             self.report_warning(f'查实况图失败：{e}', aweme_id)
+             html = None
+@@ -428,31 +428,18 @@
+         if item:
+             return item
+         self._be_visitor()
+-        res = None
+-        for attempt in range(8):
+-            # 抖音常常先给一个没有数据的空页面（没有访客编号的第一次一定是），再要一次就有了：
+-            # 没留编号的时候实测多数第 2 次给，少数要第 4 次。以前只试 3 次，会误报「可能已删除」
+-            if not webpage:
+-                if attempt == 4:            # 一直没有：留着的编号可能失效了，当成新来的访客重新领一个
+-                    _douyin_visitor.clear()
+-                    for c in [c for c in self.cookiejar if c.name == 'ttwid' and c.domain.endswith('iesdouyin.com')]:
+-                        self.cookiejar.clear(c.domain, c.path, c.name)
+-                if attempt > 3:
+-                    time.sleep(0.6)
+-                _douyin_pace.wait()
+-                webpage = self._download_webpage(
+-                    f'{self._SHARE}share/video/{aweme_id}/', aweme_id, f'下载分享页 ({attempt + 1})', headers=self._HEADERS)
+-            if '验证码中间页' in webpage[:3000]:
+-                _douyin_pace.captcha(found=True)
+-            visitor = self._get_cookies(self._SHARE).get('ttwid')
+-            if visitor:
+-                _douyin_visitor['ttwid'] = visitor.value
+-            data = self._search_json(
+-                r'window\._ROUTER_DATA\s*=', webpage, 'router data', aweme_id, default={})
+-            webpage = None
+-            res = traverse_obj(data, ('loaderData', ..., 'videoInfoRes', {dict}), get_all=False)
+-            if res:
+-                break
++        if not webpage:
++            _douyin_pace.wait()
++            webpage = self._download_webpage(
++                f'{self._SHARE}share/video/{aweme_id}/', aweme_id, '下载分享页', headers=self._HEADERS)
++        if '验证码中间页' in webpage[:3000]:
++            _douyin_pace.captcha(found=True)
++        visitor = self._get_cookies(self._SHARE).get('ttwid')
++        if visitor:
++            _douyin_visitor['ttwid'] = visitor.value
++        data = self._search_json(
++            r'window\._ROUTER_DATA\s*=', webpage, 'router data', aweme_id, default={})
++        res = traverse_obj(data, ('loaderData', ..., 'videoInfoRes', {dict}), get_all=False)
+         if not res:
+             raise ExtractorError('抖音这次没有给出作品数据，过一会儿再试', expected=True)
+         item = traverse_obj(res, ('item_list', 0, {dict}))
+@@ -648,7 +635,8 @@
+         photo = client.get(f'VisionVideoDetailPhoto:{photo_id}') or next(
+             (v for k, v in client.items() if k.startswith('VisionVideoDetailPhoto:')), None)
+         if not photo:
+-            # 电脑网页版经常拒绝访问（页面只返回 {"result":2}）：改用手机分享页，数据是完整的
++            if 'captcha' in webpage.lower() or re.search(r'"result"\s*:\s*2\s*}', webpage):
++                raise ExtractorError('快手要求人机验证', expected=True)
+             return self._from_mobile(photo_id)
+ 
+         formats = []
+@@ -1061,9 +1049,6 @@
+     _patch_twitter()
+     _patch_instagram()
+     _patch_tiktok()
+-    from . import fastfd, fragfix
+-    fastfd.install()        # 直链格式多连接下载（只在下载任务传了 vd_connections 时生效）
+-    fragfix.install()       # 分片下载（HLS / DASH）：修 yt-dlp 一片下不下来就整个失败的毛病（只在传了 vd_frag 时生效）
+     for ie in (*CUSTOM_EXTRACTORS, _tiktok_photo_ie()):
+         ydl.add_info_extractor(ie())
+     ydl.add_default_info_extractors()
