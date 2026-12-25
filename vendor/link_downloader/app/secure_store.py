@@ -21,7 +21,6 @@ def dpapi(data, protect):
     finally:
         kernel32.LocalFree(out.pbData)
 
-
 _HEADER = '# Netscape HTTP Cookie File\n'
 
 

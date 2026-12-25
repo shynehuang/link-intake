@@ -143,3 +143,50 @@ def test_site_lock():
             pytest.fail("concurrent access")
     with auth.site_lock("tencent.com"):
         assert not desktop().exists()
+
+
+def test_nameless_cookie_wire_roundtrip():
+    import http.cookiejar
+    import urllib.request
+
+    from app import secure_store
+
+    def cookie_header(name, value):
+        cookie = http.cookiejar.Cookie(
+            0,
+            name,
+            value,
+            None,
+            False,
+            ".example.invalid",
+            True,
+            True,
+            "/",
+            True,
+            True,
+            None,
+            True,
+            None,
+            None,
+            {},
+        )
+        jar = http.cookiejar.CookieJar()
+        jar.set_cookie(cookie)
+        request = urllib.request.Request("https://www.example.invalid/")
+        jar.add_cookie_header(request)
+        return cookie, request.get_header("Cookie")
+
+    standard, standard_header = cookie_header("synthetic-nameless", None)
+    assert standard_header == "synthetic-nameless"
+    _, leading_eq_header = cookie_header("", "synthetic-nameless")
+    assert leading_eq_header == "=synthetic-nameless"
+
+    parsed = secure_store.parse_cookies(secure_store.dump_cookies([standard]))
+    assert len(parsed) == 1
+    assert parsed[0].name == "synthetic-nameless"
+    assert parsed[0].value is None
+    jar = http.cookiejar.CookieJar()
+    jar.set_cookie(parsed[0])
+    request = urllib.request.Request("https://www.example.invalid/")
+    jar.add_cookie_header(request)
+    assert request.get_header("Cookie") == "synthetic-nameless"

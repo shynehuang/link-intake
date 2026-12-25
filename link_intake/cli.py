@@ -67,7 +67,7 @@ def doctor(status):
     result = {
         "python": sys.version.split()[0],
         "upstream": version,
-        "baseline_ok": version == "2.8.1",
+        "baseline_ok": version == "2.9.7",
         "tools": {
             name: bool(shutil.which(name)) for name in ("uv", "ffmpeg", "ffprobe", "deno", "node")
         },

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "link-intake"
-version = "0.1.0"
+version = "0.2.0"
 requires-python = "==3.13.*"
 license = "GPL-3.0-only"
 dependencies = [
@@ -23,7 +23,7 @@ link-intake = "link_intake.cli:main"
 dev = ["pytest", "ruff"]
 
 [tool.setuptools]
-packages = ["link_intake", "app"]
+packages = ["link_intake", "app", "app.core"]
 package-dir = { app = "vendor/link_downloader/app" }
 
 [tool.ruff]

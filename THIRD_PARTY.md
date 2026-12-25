@@ -1,6 +1,6 @@
 # 第三方依赖与署名
 
-本源码包随附的第三方代码是 MoyerZhang-Claude 的 link-downloader v2.8.1 子集，Copyright (C) 2026 MoyerZhang-Claude，GPL 第 3 版。见 [来源与修改说明](UPSTREAM.md) 和 [许可证全文](LICENSE)。
+本源码包随附的第三方代码是 MoyerZhang-Claude 的 link-downloader v2.9.7 子集，Copyright (C) 2026 MoyerZhang-Claude，GPL 第 3 版。见 [来源与修改说明](UPSTREAM.md) 和 [许可证全文](LICENSE)。
 
 以下软件由用户另行安装。版本与关系取自 `pyproject.toml` 和 `uv.lock`。锁中除本项目外共 23 项，Windows x64、CPython 3.13 环境适用其中 22 项。许可与署名核对对应发行包的 `*.dist-info/METADATA`、`licenses/` 或同级的 LICENSE、COPYING、NOTICE。署名列摘录版权声明或项目作者信息，完整权利人及条款以各发行包随附文件为准。
 

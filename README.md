@@ -2,7 +2,17 @@
 
 用一条命令把自己的图片或影音文件复制到独立目录，生成一份可复验的 `manifest.json`。文件交接后，接收方可以用同一工具检查缺件、解码错误和内容变化。也可从分享文案中离线识别链接，再选择联网解析、裁剪或手动导入。
 
-这是 [MoyerZhang-Claude/link-downloader](https://github.com/MoyerZhang-Claude/link-downloader/tree/v2.8.1) 的独立 Windows 命令行衍生项目。上游代码 Copyright (C) 2026 MoyerZhang-Claude。本项目基于上游 v2.8.1 修改，依照 GNU GPL 第 3 版（`GPL-3.0-only`）分发，无担保。详见 [许可证](LICENSE)、[来源与修改](UPSTREAM.md) 和 [第三方依赖](THIRD_PARTY.md)。
+这是 [MoyerZhang-Claude/link-downloader](https://github.com/MoyerZhang-Claude/link-downloader/tree/v2.9.7) 的独立 Windows 命令行衍生项目（当前版本 `0.2.0`）。上游代码 Copyright (C) 2026 MoyerZhang-Claude。本项目基于上游 v2.9.7 修改，依照 GNU GPL 第 3 版（`GPL-3.0-only`）分发，无担保。详见 [许可证](LICENSE)、[来源与修改](UPSTREAM.md) 和 [第三方依赖](THIRD_PARTY.md)。
+
+## 与上游桌面版的互补定位
+
+上游项目提供桌面图形界面、下载队列与交互式助手；`link-intake` 聚焦无头命令行收件与可复验交付，两者互补：
+
+- **无头 CLI**：不依赖 GUI、PySide6、MCP 或二维码组件，适合脚本与管道集成；
+- **确定性契约**：单对象 UTF-8 JSON 输出，稳定退出码 `0/1/2/6/10/42/43`；
+- **独立验收与清单**：`manifest.json` 配合 `ffprobe` 与全片解码级复验，核对流、时长、附件与 SHA-256；
+- **本地导入与精确裁剪**：`import` 复制原件并记录摘要，`--section`/`--precise` 在本地完成裁剪；
+- **独立鉴权与风控边界**：独立 DPAPI 鉴权库与按站文件锁，支持视频号元宝独立登录通道；遇验证门或限流立即停止，HTTP 直链校验接收字节与落盘长度（`transfer_truncated`）。
 
 ## 安装与离线试用
 

@@ -25,12 +25,11 @@ _NAMES = {'kuaishou.com': '快手', 'pinterest.com': 'Pinterest', 'threads.net':
           'soundcloud.com': 'SoundCloud', 'google.com': '谷歌', 'bsky.app': 'Bluesky', 'tumblr.com': 'Tumblr', 'qq.com': 'QQ'}
 _SHORT = {'youtu.be': 'youtube.com', 'b23.tv': 'bilibili.com', 'bili2233.cn': 'bilibili.com', 'bilibili.tv': 'bilibili.com',
           'fb.watch': 'facebook.com', 'redd.it': 'reddit.com', 't.co': 'x.com', 't.cn': 'weibo.com',
-          'xhslink.com': 'xiaohongshu.com', 'xhslink.cn': 'xiaohongshu.com'}
+          'xhslink.com': 'xiaohongshu.com', 'xhslink.cn': 'xiaohongshu.com', 'rednote.com': 'xiaohongshu.com'}
 _CHANNELS_RE = re.compile(r'https?://(?:weixin\.qq\.com/sph/|channels\.weixin\.qq\.com/)', re.I)
 # 两段式的公共后缀（a.example.co.uk 的主域名是 example.co.uk，不是 co.uk）
 _SUFFIX2 = {'co.uk', 'org.uk', 'ac.uk', 'com.cn', 'net.cn', 'org.cn', 'gov.cn', 'edu.cn', 'com.hk', 'com.tw', 'co.jp', 'ne.jp', 'or.jp',
             'co.kr', 'com.au', 'com.br', 'com.sg', 'co.in', 'com.mx', 'com.tr', 'com.ru'}
-
 
 def main_domain(host):
     """www.m.example.com → example.com"""
@@ -45,19 +44,28 @@ def match(host, domain):
     return host == domain or host.endswith('.' + domain)
 
 
+# 汽水音乐的分享网页在抖音的域名下面，可是它不用登录，也没有登录的地方
+QISHUI = ('qishui.douyin.com', 'music.douyin.com')
+
+
 def key_of(url):
-    """链接 → 网站的主域名（短链接、x.com / twitter.com 算成同一个；视频号算腾讯元宝）"""
+    """链接 → 网站的主域名（短链接、x.com / twitter.com 算成同一个；视频号算腾讯元宝）。不用登录的（汽水音乐）是空的"""
     if _CHANNELS_RE.match(url or ''):
         return 'tencent.com'
     try:
         host = (urllib.parse.urlsplit(url or '').hostname or '').lower()
     except ValueError:
         return ''
-    for key, (_name, domains, _names) in SITES.items():
-        if any(match(host, d) for d in domains if d != 'google.com'):
-            return key
+    return '' if host in QISHUI else host_key(host)
+
+
+# 同一个主域名下的别名和短链只用于判断归属，不放宽发送 Cookie 的域名限制。
+ALIASES = {**_SHORT, **{d: key for key, (_, domains, _) in SITES.items() for d in domains if d not in (key, 'google.com')}}
+
+
+def host_key(host):
     key = main_domain(host)
-    return _SHORT.get(key, key)
+    return ALIASES.get(key, key)
 
 
 def name_of(key):
